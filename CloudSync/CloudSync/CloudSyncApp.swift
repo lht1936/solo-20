@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 @main
 struct CloudSyncApp: App {
@@ -8,15 +9,22 @@ struct CloudSyncApp: App {
         WindowGroup {
             ContentView()
                 .frame(minWidth: 800, minHeight: 600)
+                .onAppear {
+                    NSApp.activate(ignoringOtherApps: true)
+                }
         }
-        .windowStyle(HiddenTitleBarWindowStyle())
     }
 }
 
 class AppDelegate: NSObject, NSApplicationDelegate {
-    func applicationDidFinishLaunching(_ notification: Notification) {}
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+    }
     
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         return true
     }
+    
+    func applicationWillBecomeActive(_ notification: Notification) {}
 }

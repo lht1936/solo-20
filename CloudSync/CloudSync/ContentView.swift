@@ -4,7 +4,7 @@ struct ContentView: View {
     @StateObject private var dataManager = DataManager.shared
     @StateObject private var syncManager = SyncManager.shared
     
-    @State private var selectedTab: Int? = 0
+    @State private var selectedTab = 0
     @State private var host = ""
     @State private var port = "22"
     @State private var username = ""
@@ -16,39 +16,46 @@ struct ContentView: View {
     @State private var showFilePicker = false
     
     var body: some View {
-        NavigationView {
-            List {
-                NavigationLink(destination: ServerConfigView(
+        NavigationSplitView {
+            List(selection: $selectedTab) {
+                Label("服务器配置", systemImage: "server.rack")
+                    .tag(0)
+                
+                Label("文件同步", systemImage: "arrow.up.doc")
+                    .tag(1)
+                
+                Label("历史记录", systemImage: "clock.arrow.circlepath")
+                    .tag(2)
+            }
+            .listStyle(SidebarListStyle())
+            .navigationTitle("CloudSync")
+            .frame(minWidth: 200)
+        } detail: {
+            switch selectedTab {
+            case 0:
+                ServerConfigView(
                     host: $host,
                     port: $port,
                     username: $username,
                     password: $password,
                     remotePath: $remotePath
-                ), tag: 0, selection: $selectedTab) {
-                    Label("服务器配置", systemImage: "server.rack")
-                }
-                
-                NavigationLink(destination: SyncView(
+                )
+            case 1:
+                SyncView(
                     localPath: $localPath,
                     showFilePicker: $showFilePicker
-                ), tag: 1, selection: $selectedTab) {
-                    Label("文件同步", systemImage: "arrow.up.doc")
-                }
-                
-                NavigationLink(destination: HistoryView(), tag: 2, selection: $selectedTab) {
-                    Label("历史记录", systemImage: "clock.arrow.circlepath")
-                }
+                )
+            case 2:
+                HistoryView()
+            default:
+                ServerConfigView(
+                    host: $host,
+                    port: $port,
+                    username: $username,
+                    password: $password,
+                    remotePath: $remotePath
+                )
             }
-            .listStyle(SidebarListStyle())
-            .frame(minWidth: 200)
-            
-            ServerConfigView(
-                host: $host,
-                port: $port,
-                username: $username,
-                password: $password,
-                remotePath: $remotePath
-            )
         }
         .onAppear {
             if let config = dataManager.serverConfig {
@@ -58,7 +65,6 @@ struct ContentView: View {
                 password = config.password
                 remotePath = config.remotePath
             }
-            selectedTab = 0
         }
     }
 }
