@@ -4,7 +4,7 @@ struct ContentView: View {
     @StateObject private var dataManager = DataManager.shared
     @StateObject private var syncManager = SyncManager.shared
     
-    @State private var selectedTab = 0
+    @State private var selectedTab: Int? = 0
     @State private var host = ""
     @State private var port = "22"
     @State private var username = ""
