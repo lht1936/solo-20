@@ -7,28 +7,74 @@ class SyncManager: ObservableObject {
     
     private init() {}
     
-    private func executeCommand(_ command: String, arguments: [String]) throws -> String {
+    private func executeCommandWithPassword(_ command: String, arguments: [String], password: String) throws -> String {
         let process = Process()
+        let pipe = Pipe()
+        let outPipe = Pipe()
+        
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         process.arguments = [command] + arguments
-        
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
+        process.standardInput = pipe
+        process.standardOutput = outPipe
+        process.standardError = outPipe
         
         try process.run()
+        
+        pipe.fileHandleForWriting.write((password + "\n").data(using: .utf8)!)
+        pipe.fileHandleForWriting.closeFile()
+        
         process.waitUntilExit()
         
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        let data = outPipe.fileHandleForReading.readDataToEndOfFile()
         let output = String(data: data, encoding: .utf8) ?? ""
         
         if process.terminationStatus != 0 {
             throw NSError(domain: "SyncError", code: Int(process.terminationStatus), userInfo: [
-                NSLocalizedDescriptionKey: output
+                NSLocalizedDescriptionKey: output.isEmpty ? "Command failed with exit code \(process.terminationStatus)" : output
             ])
         }
         
         return output
+    }
+    
+    private func executeSSHCommand(config: ServerConfig, command: String) throws -> String {
+        let sshpassPath = "/opt/homebrew/bin/sshpass"
+        
+        if FileManager.default.fileExists(atPath: sshpassPath) {
+            let process = Process()
+            let pipe = Pipe()
+            
+            process.executableURL = URL(fileURLWithPath: sshpassPath)
+            process.arguments = [
+                "-p", config.password,
+                "ssh",
+                "-o", "StrictHostKeyChecking=no",
+                "-o", "UserKnownHostsFile=/dev/null",
+                "-p", "\(config.port)",
+                "\(config.username)@\(config.host)",
+                command
+            ]
+            process.standardOutput = pipe
+            process.standardError = pipe
+            
+            try process.run()
+            process.waitUntilExit()
+            
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            let output = String(data: data, encoding: .utf8) ?? ""
+            
+            if process.terminationStatus != 0 {
+                throw NSError(domain: "SyncError", code: Int(process.terminationStatus), userInfo: [
+                    NSLocalizedDescriptionKey: output.isEmpty ? "SSH command failed" : output
+                ])
+            }
+            
+            return output
+        } else {
+            throw NSError(domain: "SyncError", code: -1, userInfo: [
+                NSLocalizedDescriptionKey: "请先安装 sshpass: brew install hudochenkov/sshpass/sshpass"
+            ])
+        }
     }
     
     func calculateTotalSize(localPath: String) -> (size: Int64, fileCount: Int) {
@@ -60,24 +106,14 @@ class SyncManager: ObservableObject {
         let backupPath = "\(config.remotePath)_backup_\(backupName)"
         let sshCommand = "if [ -d '\(config.remotePath)' ]; then cp -r '\(config.remotePath)' '\(backupPath)'; fi"
         
-        _ = try executeCommand("ssh", arguments: [
-            "-o", "StrictHostKeyChecking=no",
-            "-p", "\(config.port)",
-            "\(config.username)@\(config.host)",
-            sshCommand
-        ])
+        _ = try executeSSHCommand(config: config, command: sshCommand)
         
         return backupPath
     }
     
     private func removeBackup(config: ServerConfig, backupPath: String) throws {
         let sshCommand = "rm -rf '\(backupPath)'"
-        _ = try executeCommand("ssh", arguments: [
-            "-o", "StrictHostKeyChecking=no",
-            "-p", "\(config.port)",
-            "\(config.username)@\(config.host)",
-            sshCommand
-        ])
+        _ = try executeSSHCommand(config: config, command: sshCommand)
     }
     
     func rollback(config: ServerConfig, backupPath: String, originalPath: String) throws {
@@ -93,12 +129,7 @@ class SyncManager: ObservableObject {
         }
         
         let sshCommand = "rm -rf '\(originalPath)' && cp -r '\(backupPath)' '\(originalPath)'"
-        _ = try executeCommand("ssh", arguments: [
-            "-o", "StrictHostKeyChecking=no",
-            "-p", "\(config.port)",
-            "\(config.username)@\(config.host)",
-            sshCommand
-        ])
+        _ = try executeSSHCommand(config: config, command: sshCommand)
         
         try removeBackup(config: config, backupPath: backupPath)
         
@@ -136,30 +167,42 @@ class SyncManager: ObservableObject {
                     self.progress.message = "正在同步文件..."
                 }
                 
+                let sshpassPath = "/opt/homebrew/bin/sshpass"
+                
+                guard FileManager.default.fileExists(atPath: sshpassPath) else {
+                    throw NSError(domain: "SyncError", code: -1, userInfo: [
+                        NSLocalizedDescriptionKey: "请先安装 sshpass: brew install hudochenkov/sshpass/sshpass"
+                    ])
+                }
+                
                 let isDirectory = (try? URL(fileURLWithPath: localPath).resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
                 
                 let rsyncArgs: [String]
                 if isDirectory {
                     rsyncArgs = [
+                        "-p", config.password,
+                        "rsync",
                         "-avz",
                         "--progress",
-                        "-e", "ssh -o StrictHostKeyChecking=no -p \(config.port)",
+                        "-e", "ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p \(config.port)",
                         "\(localPath)/",
                         "\(config.username)@\(config.host):\(config.remotePath)/"
                     ]
                 } else {
                     rsyncArgs = [
+                        "-p", config.password,
+                        "rsync",
                         "-avz",
                         "--progress",
-                        "-e", "ssh -o StrictHostKeyChecking=no -p \(config.port)",
+                        "-e", "ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p \(config.port)",
                         localPath,
                         "\(config.username)@\(config.host):\(config.remotePath)/"
                     ]
                 }
                 
                 let process = Process()
-                process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-                process.arguments = ["rsync"] + rsyncArgs
+                process.executableURL = URL(fileURLWithPath: sshpassPath)
+                process.arguments = rsyncArgs
                 
                 let pipe = Pipe()
                 process.standardOutput = pipe
@@ -176,8 +219,10 @@ class SyncManager: ObservableObject {
                 process.waitUntilExit()
                 
                 if process.terminationStatus != 0 {
+                    let errorData = pipe.fileHandleForReading.readDataToEndOfFile()
+                    let errorOutput = String(data: errorData, encoding: .utf8) ?? "未知错误"
                     throw NSError(domain: "SyncError", code: Int(process.terminationStatus), userInfo: [
-                        NSLocalizedDescriptionKey: "同步失败"
+                        NSLocalizedDescriptionKey: "同步失败: \(errorOutput)"
                     ])
                 }
                 
@@ -228,16 +273,19 @@ class SyncManager: ObservableObject {
     func testConnection(config: ServerConfig, completion: @escaping (Bool, String) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let output = try self.executeCommand("ssh", arguments: [
-                    "-o", "StrictHostKeyChecking=no",
-                    "-o", "ConnectTimeout=5",
-                    "-p", "\(config.port)",
-                    "\(config.username)@\(config.host)",
-                    "echo 'Connection successful'"
-                ])
+                let sshpassPath = "/opt/homebrew/bin/sshpass"
+                
+                guard FileManager.default.fileExists(atPath: sshpassPath) else {
+                    DispatchQueue.main.async {
+                        completion(false, "请先安装 sshpass: brew install hudochenkov/sshpass/sshpass")
+                    }
+                    return
+                }
+                
+                let output = try self.executeSSHCommand(config: config, command: "echo 'Connection successful'")
                 
                 DispatchQueue.main.async {
-                    completion(output.contains("Connection successful"), output)
+                    completion(output.contains("Connection successful"), "连接成功！")
                 }
             } catch {
                 DispatchQueue.main.async {

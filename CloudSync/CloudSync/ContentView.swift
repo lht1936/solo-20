@@ -123,6 +123,18 @@ struct ServerConfigView: View {
             }
             
             Section {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "info.circle.fill")
+                        .foregroundColor(.blue)
+                    Text("使用密码认证需要先安装 sshpass：")
+                    + Text("\nbrew install hudochenkov/sshpass/sshpass")
+                        .foregroundColor(.secondary)
+                        .font(.system(.callout, design: .monospaced))
+                }
+                .padding(.vertical, 8)
+            }
+            
+            Section {
                 HStack(spacing: 20) {
                     Button(action: testConnection) {
                         HStack {
