@@ -77,14 +77,15 @@ CloudSync 是一款 macOS 应用，用于同步本地文件或文件夹到云服
 
 ```
 CloudSync/
+├── Package.swift              # Swift Package配置
 ├── CloudSync/
-│   ├── AppDelegate.swift      # 应用入口
+│   ├── CloudSyncApp.swift     # 应用入口 (@main)
 │   ├── ContentView.swift      # 主界面和视图
 │   ├── Models.swift           # 数据模型
 │   ├── DataManager.swift      # 数据管理
 │   ├── SyncManager.swift      # 同步管理
 │   └── Info.plist             # 应用配置
-└── CloudSync.xcodeproj/       # Xcode项目
+└── README.md                  # 使用说明文档
 ```
 
 ## 技术栈
